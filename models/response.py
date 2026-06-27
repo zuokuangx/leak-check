@@ -7,6 +7,7 @@ class ModelResponseSource(BaseModel):
     id: int
     source: Optional[str]
 
+
 class ModelResponsePerson(BaseModel):
     id: Optional[str]
     name: Optional[str]
@@ -18,11 +19,13 @@ class ModelResponsePerson(BaseModel):
     email: Optional[str]
     qq: Optional[int]
     weibo: Optional[int]
-    contact:Optional[str]
+    contact: Optional[str]
     company: Optional[str]
     source: Optional[str]
 
-class ModelResponsePersonAggregated(BaseModel):
+
+class _AggregatedBase(BaseModel):
+    """Shared fields for aggregated response models."""
     id: List[str]
     name: List[str]
     receiver: List[str]
@@ -31,23 +34,16 @@ class ModelResponsePersonAggregated(BaseModel):
     address: List[str]
     car: List[str]
     email: List[str]
-    qq: List[int]
-    weibo: List[int]
     contact: List[str]
     company: List[str]
     source: List[str]
 
-class ModelResponsePersonAggregatedMasking(BaseModel):
-    id: List[str]
-    name: List[str]
-    receiver: List[str]
-    nickname: List[str]
-    phone: List[str]
-    address: List[str]
-    car: List[str]
-    email: List[str]
+
+class ModelResponsePersonAggregated(_AggregatedBase):
+    qq: List[int]
+    weibo: List[int]
+
+
+class ModelResponsePersonAggregatedMasking(_AggregatedBase):
     qq: List[str]
     weibo: List[str]
-    contact: List[str]
-    company: List[str]
-    source: List[str]

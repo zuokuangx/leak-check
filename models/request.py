@@ -4,9 +4,9 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class ModelRequestQuery(BaseModel):
-    q: str
+    q: str = Field(..., min_length=1, max_length=64)
 
-    type: str | None = None  # 👈 自动识别出来
+    type: str | None = None
 
     @model_validator(mode="before")
     @classmethod

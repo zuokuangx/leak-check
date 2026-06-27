@@ -1,4 +1,3 @@
-import re
 from typing import Sequence
 
 from fastapi import FastAPI
@@ -7,12 +6,10 @@ from starlette.responses import PlainTextResponse
 
 from db import crud
 from db.crud import SessionDep
+from lib.aggregation import build_masked_aggregation
 from models.database import Person
 from models.request import ModelRequestQuery
-from models.response import ModelResponsePersonAggregated, ModelResponsePersonAggregatedMasking
-
-from lib.aggregation import clean_str_set, clean_int_set, clean_id_set
-from lib.masking import mask_list
+from models.response import ModelResponsePersonAggregatedMasking
 
 app = FastAPI(
     root_path="/leak-check",
@@ -94,38 +91,6 @@ def get_person_by_dig(body: ModelRequestQuery, session: SessionDep):
             persons = crud.read_persons_by_dig(session, id_=body.q.upper())
 
 
-    # ========================
-    # 2. 脱敏聚合（核心）
-    # ========================
-    aggregated = ModelResponsePersonAggregatedMasking(
-        # 身份证（必须脱敏）
-        id=mask_list("id", (p.id for p in persons)),
-
-        # ===== 基础信息 =====
-        name=mask_list("name", (p.name for p in persons)),
-        receiver=mask_list("receiver", (p.receiver for p in persons)),
-        nickname=mask_list("nickname", (p.nickname for p in persons)),
-
-        # ===== 联系方式 =====
-        phone=mask_list("phone", (p.phone for p in persons)),
-        email=mask_list("email", (p.email for p in persons)),
-
-        # ===== 数字账号 =====
-        qq=mask_list("qq", (p.qq for p in persons)),
-        weibo=mask_list("weibo", (p.weibo for p in persons)),
-
-        # ===== 其他信息 =====
-        address=mask_list("address", (p.address for p in persons)),
-        car=mask_list("car", (p.car for p in persons)),
-        contact=mask_list("contact", (p.contact for p in persons)),
-        company=mask_list("company", (p.company for p in persons)),
-
-        # ===== 来源（不脱敏）=====
-        source=list({
-            p.source_obj.source
-            for p in persons
-            if p.source_obj and p.source_obj.source
-        })
-    )
+    aggregated = ModelResponsePersonAggregatedMasking(**build_masked_aggregation(persons))
 
     return aggregated

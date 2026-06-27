@@ -1,4 +1,6 @@
-from typing import Sequence, Optional, Iterable
+from typing import Optional, Iterable
+
+from lib.logging_config import logger
 
 
 def clean_str_set(values: Iterable[Optional[str]]) -> list[str]:
@@ -15,7 +17,8 @@ def clean_int_set(values: Iterable) -> list[int]:
         try:
             if v is not None and str(v).strip():
                 result.add(int(v))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as e:
+            logger.debug("clean_int_set: skipping non-integer value %r: %s", v, e)
             continue
     return list(result)
 

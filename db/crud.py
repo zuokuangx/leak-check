@@ -1,10 +1,10 @@
 from typing import Annotated, Sequence, Set
 
 from fastapi import Depends
-from pydantic import EmailStr
 from sqlalchemy import event, func
 from sqlmodel import Session, create_engine, select
 
+from lib.logging_config import logger
 from models.database import Person
 
 
@@ -36,30 +36,18 @@ engine = create_engine(
 @event.listens_for(engine, "connect")
 def set_sqlite_pragmas(dbapi_connection, connection_record):
     cursor = dbapi_connection.cursor()
-
-    # =========================
-    # 🔥 性能核心配置
-    # =========================
-
-    # WAL 模式（并发读写优化）
-    cursor.execute("PRAGMA journal_mode = WAL;")
-
-    # 读写平衡（比 FULL 快很多）
-    cursor.execute("PRAGMA synchronous = NORMAL;")
-
-    # 🔥 内存缓存（约 200MB）
-    cursor.execute("PRAGMA cache_size = -200000;")
-
-    # 🔥 临时表全部进内存（排序 / GROUP BY / DISTINCT 加速）
-    cursor.execute("PRAGMA temp_store = MEMORY;")
-
-    # 🔥 mmap 加速读取（256MB）
-    cursor.execute("PRAGMA mmap_size = 268435456;")
-
-    # 提高并发读性能
-    cursor.execute("PRAGMA busy_timeout = 5000;")
-
-    cursor.close()
+    try:
+        cursor.execute("PRAGMA journal_mode = WAL;")
+        cursor.execute("PRAGMA synchronous = NORMAL;")
+        cursor.execute("PRAGMA cache_size = -200000;")
+        cursor.execute("PRAGMA temp_store = MEMORY;")
+        cursor.execute("PRAGMA mmap_size = 268435456;")
+        cursor.execute("PRAGMA busy_timeout = 5000;")
+    except Exception as e:
+        logger.error("Failed to set SQLite PRAGMA options: %s", e)
+        raise
+    finally:
+        cursor.close()
 
 
 # =========================
@@ -74,8 +62,14 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 def read_counts(session: SessionDep) -> str:
-    stmt = select(func.max(Person.rowid))
-    counts = session.exec(stmt).one()
+    try:
+        stmt = select(func.max(Person.rowid))
+        counts = session.exec(stmt).one()
+    except Exception as e:
+        logger.error("Failed to read record counts: %s", e)
+        raise
+    if counts is None:
+        return "0"
     return str(counts)
 
 
@@ -127,27 +121,39 @@ def read_persons_by_dig(
         # 🚨 id 字段
         # =========================
         if id_set:
-            id_results = session.exec(
-                select(Person).where(Person.id.in_(id_set))
-            ).all()
+            try:
+                id_results = session.exec(
+                    select(Person).where(Person.id.in_(id_set))
+                ).all()
+            except Exception as e:
+                logger.error("BFS depth %d: ID query failed: %s", current_depth, e)
+                raise
 
             if current_depth <= max_depth and len(id_results) > threshold:
-                print(f"WARN:     🔥 BFS 处于 {current_depth} 层 [ID字段异常] 命中 {len(id_results)} 条")
-                print(f"WARN:     输入值: {list(id_set)}")
+                logger.warning(
+                    "BFS depth %d: [ID] hit %d records (threshold=%d), input=%s",
+                    current_depth, len(id_results), threshold, list(id_set),
+                )
 
             results += id_results
 
         # =========================
-        # 🚨 phone 字段ß
+        # 🚨 phone 字段
         # =========================
         if phone_set:
-            phone_results = session.exec(
-                select(Person).where(Person.phone.in_(phone_set))
-            ).all()
+            try:
+                phone_results = session.exec(
+                    select(Person).where(Person.phone.in_(phone_set))
+                ).all()
+            except Exception as e:
+                logger.error("BFS depth %d: phone query failed: %s", current_depth, e)
+                raise
 
             if current_depth <= max_depth and len(phone_results) > threshold:
-                print(f"WARN:     🔥 BFS 处于 {current_depth} 层 [PHONE字段异常] 命中 {len(phone_results)} 条")
-                print(f"WARN:     输入值: {list(phone_set)}")
+                logger.warning(
+                    "BFS depth %d: [PHONE] hit %d records (threshold=%d), input=%s",
+                    current_depth, len(phone_results), threshold, list(phone_set),
+                )
 
             results += phone_results
 
@@ -155,13 +161,19 @@ def read_persons_by_dig(
         # 🚨 email 字段
         # =========================
         if email_set:
-            email_results = session.exec(
-                select(Person).where(Person.email.in_(email_set))
-            ).all()
+            try:
+                email_results = session.exec(
+                    select(Person).where(Person.email.in_(email_set))
+                ).all()
+            except Exception as e:
+                logger.error("BFS depth %d: email query failed: %s", current_depth, e)
+                raise
 
             if current_depth <= max_depth and len(email_results) > threshold:
-                print(f"WARN:     🔥 BFS 处于 {current_depth} 层 [EMAIL字段异常] 命中 {len(email_results)} 条")
-                print(f"WARN:     输入值: {list(email_set)}")
+                logger.warning(
+                    "BFS depth %d: [EMAIL] hit %d records (threshold=%d), input=%s",
+                    current_depth, len(email_results), threshold, list(email_set),
+                )
 
             results += email_results
 
@@ -169,13 +181,19 @@ def read_persons_by_dig(
         # 🚨 qq 字段
         # =========================
         if qq_set:
-            qq_results = session.exec(
-                select(Person).where(Person.qq.in_(qq_set))
-            ).all()
+            try:
+                qq_results = session.exec(
+                    select(Person).where(Person.qq.in_(qq_set))
+                ).all()
+            except Exception as e:
+                logger.error("BFS depth %d: QQ query failed: %s", current_depth, e)
+                raise
 
             if current_depth <= max_depth and len(qq_results) > threshold:
-                print(f"WARN:     🔥 BFS 处于 {current_depth} 层 [QQ字段异常] 命中 {len(qq_results)} 条")
-                print(f"WARN:     输入值: {list(qq_set)}")
+                logger.warning(
+                    "BFS depth %d: [QQ] hit %d records (threshold=%d), input=%s",
+                    current_depth, len(qq_results), threshold, list(qq_set),
+                )
 
             results += qq_results
 
@@ -201,7 +219,10 @@ def read_persons_by_dig(
 
         # ✅ 安全保护：记录数限制
         if len(all_persons) >= max_records:
-            print(f"WARN:     BFS 处于 {current_depth} 层, 达到最大记录限制 {max_records}，提前停止")
+            logger.warning(
+                "BFS depth %d: reached max_records=%d, stopping early",
+                current_depth, max_records,
+            )
             break
 
         # ✅ 没有新数据 → 提前结束（比 max_depth 更早停）

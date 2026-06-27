@@ -1,6 +1,6 @@
 import re
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, model_validator
 
 
 class ModelRequestQuery(BaseModel):

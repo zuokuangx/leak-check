@@ -1,17 +1,17 @@
-import re
 from typing import Sequence
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import PlainTextResponse
 
 from db import crud
 from db.crud import SessionDep
+from lib.logging_config import logger
 from models.database import Person
 from models.request import ModelRequestQuery
-from models.response import ModelResponsePersonAggregated, ModelResponsePersonAggregatedMasking
+from models.response import ModelResponsePersonAggregatedMasking
 
-from lib.aggregation import clean_str_set, clean_int_set, clean_id_set
 from lib.masking import mask_list
 
 app = FastAPI(
@@ -39,6 +39,17 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Catch-all handler so unhandled errors return structured JSON instead of
+    a raw 500 with no body.  The error is always logged with the full traceback."""
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error"},
+    )
+
+
 @app.get("", summary="Hello leak-check! 🚀 http://172.16.1.4/leak-check",
          response_class=PlainTextResponse,
          responses={
@@ -52,7 +63,7 @@ app.add_middleware(
          }
          )
 async def root():
-    return f"Hello leak-check!\n"
+    return "Hello leak-check!\n"
 
 
 @app.get("/", summary="响应 数据库 记录",
@@ -68,7 +79,11 @@ async def root():
          }
          )
 async def get_counts(session: SessionDep):
-    counts = crud.read_counts(session=session)
+    try:
+        counts = crud.read_counts(session=session)
+    except Exception as e:
+        logger.error("get_counts failed: %s", e)
+        raise HTTPException(status_code=503, detail="Database unavailable")
     return counts
 
 
@@ -85,7 +100,15 @@ def get_person_by_dig(body: ModelRequestQuery, session: SessionDep):
             persons = crud.read_persons_by_dig(session, phone_=body.q)
 
         case "qq":
-            persons = crud.read_persons_by_dig(session, qq_=int(body.q))
+            try:
+                qq_val = int(body.q)
+            except (ValueError, TypeError) as e:
+                logger.warning("Invalid QQ value %r: %s", body.q, e)
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Invalid QQ number: {body.q}",
+                )
+            persons = crud.read_persons_by_dig(session, qq_=qq_val)
 
         case "email":
             persons = crud.read_persons_by_dig(session, email_=body.q)
@@ -93,39 +116,34 @@ def get_person_by_dig(body: ModelRequestQuery, session: SessionDep):
         case "id":
             persons = crud.read_persons_by_dig(session, id_=body.q.upper())
 
+        case _:
+            logger.error("Unexpected query type %r for q=%r", body.type, body.q)
+            raise HTTPException(
+                status_code=422,
+                detail=f"Unsupported query type: {body.type}",
+            )
 
     # ========================
     # 2. 脱敏聚合（核心）
     # ========================
     aggregated = ModelResponsePersonAggregatedMasking(
-        # 身份证（必须脱敏）
         id=mask_list("id", (p.id for p in persons)),
-
-        # ===== 基础信息 =====
         name=mask_list("name", (p.name for p in persons)),
         receiver=mask_list("receiver", (p.receiver for p in persons)),
         nickname=mask_list("nickname", (p.nickname for p in persons)),
-
-        # ===== 联系方式 =====
         phone=mask_list("phone", (p.phone for p in persons)),
         email=mask_list("email", (p.email for p in persons)),
-
-        # ===== 数字账号 =====
         qq=mask_list("qq", (p.qq for p in persons)),
         weibo=mask_list("weibo", (p.weibo for p in persons)),
-
-        # ===== 其他信息 =====
         address=mask_list("address", (p.address for p in persons)),
         car=mask_list("car", (p.car for p in persons)),
         contact=mask_list("contact", (p.contact for p in persons)),
         company=mask_list("company", (p.company for p in persons)),
-
-        # ===== 来源（不脱敏）=====
         source=list({
             p.source_obj.source
             for p in persons
             if p.source_obj and p.source_obj.source
-        })
+        }),
     )
 
     return aggregated
